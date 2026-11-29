@@ -12,7 +12,7 @@ let egi = true;
 let ev = true;
 let et = false;
 let vm = false;
-let scu = 'https://url.v1.mk/sub';
+const defaultConverter = 'https://url.v1.mk/sub';
 
 // 默认优选域名列表
 const directDomains = [
@@ -1152,8 +1152,7 @@ async function handleSubscriptionRequest(request, user, customDomain, piu, ipv4E
 }
 
 // 生成主页
-function generateHomePage(scuValue) {
-  const realScu = scuValue || 'https://url.v1.mk/sub';
+function generateHomePage(scu) {
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -1717,7 +1716,7 @@ function generateHomePage(scuValue) {
       <div class="list-item" onclick="toggleSwitch('switchTFO')">
         <div>
           <div class="list-item-label">TFO（TCP快速打开）</div>
-          <div class="list-item-description">启用后开启“TCP快速打开”功能</div>
+          <div class="list-item-description" id="tfoDescription">启用 TCP 快速打开</div>
         </div>
         <div class="switch active" id="switchTFO"></div>
       </div>
@@ -1789,16 +1788,19 @@ function generateHomePage(scuValue) {
       switchFDN: true
     };
 
-    const SUB_CONVERTER_URL = "${realScu}";
+    const SUB_CONVERTER_URL = "${scu}";
     const PRESET_CONFIG_MAP = ${JSON.stringify(presetClashConfigMap)};
 
     let activeClient = '';
     let activeClientName = ''; 
     const preferredSwitches = { ...switches };
-    function hasClashTemplate() {
+    function selectedClashTemplate() {
       const mode = document.getElementById('clashConfigMode').value;
-      return mode === 'custom' ? !!document.getElementById('clashConfigUrl').value.trim()
-        : !!PRESET_CONFIG_MAP[mode];
+      return mode === 'custom' ? document.getElementById('clashConfigUrl').value.trim()
+        : PRESET_CONFIG_MAP[mode] || '';
+    }
+    function hasVerifiedKisoulOptions(template) {
+      return SUB_CONVERTER_URL === ${JSON.stringify(defaultConverter)} && template === PRESET_CONFIG_MAP.acl_Kisoul;
     }
     const disabledSwitches = new Set();
 
@@ -1862,8 +1864,10 @@ function generateHomePage(scuValue) {
     function syncOptionState() {
       if (!document.querySelectorAll) return;
       disabledSwitches.clear();
-      const nativeClash = activeClient === 'clash' && !hasClashTemplate();
+      const template = selectedClashTemplate();
+      const nativeClash = activeClient === 'clash' && !template;
       const mihomo = activeClient === 'clash' && activeClientName === 'CLASH';
+      const kisoulOptions = mihomo && hasVerifiedKisoulOptions(template);
       const nativeClashOptions = nativeClash && mihomo;
       const converter = ['surge','loon','quanx'].includes(activeClient)
         || (activeClient === 'clash' && !nativeClash);
@@ -1895,8 +1899,9 @@ function generateHomePage(scuValue) {
       switches.switchTLS = switches.switchTLS || switches.switchECH;
       const nodeOptions = singBox || nativeClashOptions;
       switches.switchSCV = nodeOptions && !onlyHTTP && switches.switchSCV;
-      switches.switchXUDP = nodeOptions && switches.switchUDP && switches.switchVL
-        && (nativeClashOptions || switches.switchXUDP);
+      switches.switchXUDP = switches.switchUDP && switches.switchVL
+        && (nativeClashOptions || kisoulOptions || (singBox && switches.switchXUDP));
+      if (kisoulOptions && !switches.switchVL) switches.switchTFO = false;
       const mihomoXHTTP = switches.switchXHTTP && mihomo;
       document.getElementById('xhttpOptionsPanel').hidden = !mihomoXHTTP;
       ['xhttpMode','xhttpPaddingBytes'].forEach(function (id) { document.getElementById(id).disabled = !mihomoXHTTP; });
@@ -1947,7 +1952,13 @@ function generateHomePage(scuValue) {
         availability('switchECH', reason);
       }
       if (switches.switchECH) availability('switchTLS', 'ECH 已开启，必须保留 TLS');
-      if (!nodeOptions) {
+      document.getElementById('tfoDescription').textContent = kisoulOptions
+        ? 'Kisoul.ini 仅为 VLESS 节点写入 TFO，Trojan 和 VMess 不受此开关影响。' : '启用 TCP 快速打开';
+      if (kisoulOptions) {
+        availability('switchSCV', '当前转换器的证书选项尚未验证');
+        availability('switchXUDP', '仅 VLESS 随 UDP 自动使用 XUDP；关闭 UDP 后不生效。');
+        if (!switches.switchVL) availability('switchTFO', '此模板仅为 VLESS 节点写入 TFO');
+      } else if (!nodeOptions) {
         ['switchUDP','switchXUDP','switchTFO','switchSCV'].forEach(function (id) {
           availability(id, converter ? '当前转换器目标的输出尚未验证' : '当前订阅路径不应用此选项');
         });
@@ -1991,6 +2002,7 @@ function generateHomePage(scuValue) {
       document.getElementById('clientScopeNote').textContent = !activeClient ? '点击客户端生成订阅。下方选项会显示该客户端的支持范围。'
         : activeClient === 'sing-box' ? 'sing-box：原生 JSON，支持分组模板和连接选项；转换器专属选项不生效。'
         : activeClient === 'v2ray' ? '原始节点订阅：不应用分组模板及转换器选项。'
+        : kisoulOptions ? 'Kisoul.ini：UDP 适用于 VLESS、Trojan 和 VMess。TFO 仅对 VLESS 生效。'
         : converter ? '协议选择会作为转换请求提交；转换器选项和输出兼容性尚未验证。' : nativeClashOptions ? 'Clash/Mihomo 原生配置：UDP、TFO、SCV 已应用到节点；VLESS 的 XUDP 由内核默认启用。转换器专属选项不生效。' : '当前使用原生基础配置；转换器专属选项不生效。';
       document.querySelectorAll('.client-btn').forEach(function (button) {
         button.classList.toggle('selected', !!activeClient && button.getAttribute('onclick').includes("'" + activeClient + "'"));
@@ -2074,8 +2086,6 @@ function generateHomePage(scuValue) {
         alert('ECH / 仅 TLS 已开启，请保留至少一个 TLS 端口，例如 443'); return;
       }
       const githubUrl = document.getElementById('githubUrl').value.trim();
-      const clashConfigMode = (document.getElementById('clashConfigMode') || {}).value || 'default';
-      const clashConfigUrlInput = ((document.getElementById('clashConfigUrl') || {}).value || '').trim();
 
       if (!domain || !uuid) {
         alert('请先填写域名和UUID/Password');
@@ -2144,12 +2154,7 @@ function generateHomePage(scuValue) {
       if (customPath && customPath !== '/') subscriptionUrl += '&path=' + encodeURIComponent(customPath);
       if (customPortsRaw) subscriptionUrl += '&ports=' + encodeURIComponent(customPortsRaw);
 
-      let finalClashConfigUrl = '';
-      if (clashConfigMode === 'custom') {
-        finalClashConfigUrl = clashConfigUrlInput;
-      } else if (PRESET_CONFIG_MAP[clashConfigMode]) {
-        finalClashConfigUrl = PRESET_CONFIG_MAP[clashConfigMode];
-      }
+      const finalClashConfigUrl = selectedClashTemplate();
 
       let finalUrl = subscriptionUrl;
       let schemeUrl = '';
@@ -2209,8 +2214,13 @@ function generateHomePage(scuValue) {
         if (finalClashConfigUrl && clientName !== 'STASH') {
           const preset = Object.keys(PRESET_CONFIG_MAP).find(function (key) { return PRESET_CONFIG_MAP[key] === finalClashConfigUrl; });
           finalUrl = subscriptionUrl + '&target=' + (switches.switchXHTTP ? 'clash-compat' : switches.switchECH ? 'clash-ech' : 'clash-template')
-            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl)
-            + '&converterOptions=basic';
+            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl);
+          if (hasVerifiedKisoulOptions(finalClashConfigUrl)) {
+            finalUrl += '&converterOptions=kisoul&udp=' + udpEnabled;
+            if (switches.switchVL) finalUrl += '&tfo=' + tfoEnabled;
+          } else {
+            finalUrl += '&converterOptions=basic';
+          }
         }
         urlElement.textContent = finalUrl;
         urlElement.style.display = 'block';
@@ -2233,7 +2243,7 @@ function generateHomePage(scuValue) {
 
       // sing-box 原生输出；不改变其他客户端的订阅转换器及远程模板流程。
       if (clientType === 'sing-box') {
-        if (clashConfigMode === 'custom' && !finalClashConfigUrl) {
+        if (document.getElementById('clashConfigMode').value === 'custom' && !finalClashConfigUrl) {
           alert('请填写自定义远程配置文件地址');
           return;
         }
@@ -2536,9 +2546,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    if (env && env.scu) {
-      scu = env.scu;
-    }
+    const scu = env?.scu || defaultConverter;
 
     if (path === '/' || path === '') {
       return new Response(generateHomePage(scu), {
@@ -2612,13 +2620,20 @@ export default {
           ['target','template','cv','converterQuery','converterOptions'].forEach(key => sourceURL.searchParams.delete(key));
           query.set('target','clash'); query.set('url',sourceURL.toString()); query.set('config',configURL.toString());
           const defaults = {insert:'false',emoji:'true',list:'false',xudp:'true',udp:'true',tfo:'true',expand:'true',scv:'false',fdn:'true',new_name:'true'};
-          if (url.searchParams.get('converterOptions') === 'basic') {
-            // Newly generated URLs use only the full-profile request and certificate validation.
+          const mode = url.searchParams.get('converterOptions');
+          if (mode === 'basic' || mode === 'kisoul') {
             for (const key of Object.keys(defaults)) sourceURL.searchParams.delete(key);
             query.set('url', sourceURL.toString());
             query.set('insert', 'false');
             query.set('list', 'false');
             query.set('scv', 'false');
+            if (mode === 'kisoul' && scu === defaultConverter && config === presetClashConfigMap.acl_Kisoul) {
+              const keys = url.searchParams.get('ev') === 'no' ? ['udp'] : ['udp', 'tfo'];
+              for (const key of keys) {
+                const value = url.searchParams.get(key);
+                if (value === 'true' || value === 'false') query.set(key, value);
+              }
+            }
           } else {
             const overrides = new URLSearchParams(url.searchParams.get('cv') || '');
             if (target === 'clash-template') {

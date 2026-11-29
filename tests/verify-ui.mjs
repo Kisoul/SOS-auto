@@ -179,4 +179,54 @@ assert.match(xrayNode.searchParams.get('ech'),/cloudflare-ech\.com\+https:/);
 run("generateClientLink('clash','STASH')");
 assert.equal(element('customDNS').disabled,true);
 assert.equal(run('switches.switchECH'),true);
+
+element('clientProfile').value='clash';
+element('clashConfigMode').value='acl_Kisoul';
+run('selectClientProfile()');
+const checked=id=>element(id).attrs['aria-checked']==='true';
+const disabled=id=>element(id).attrs['aria-disabled']==='true';
+function choose(id, on) {
+  assert.equal(disabled(id),false,id);
+  if (checked(id)!==on) run(`toggleSwitch('${id}')`);
+}
+function clashLink() {
+  run('generateSelectedClient()');
+  return new URL(element('clientSubscriptionUrl').textContent).searchParams;
+}
+choose('switchVL',true);
+choose('switchTJ',true);
+choose('switchVM',true);
+assert.match(element('tfoDescription').textContent,/仅为 VLESS.*Trojan 和 VMess/);
+assert.match(element('switchXUDP').closest('.list-item').note.textContent,/仅 VLESS 随 UDP 自动/);
+assert.equal(disabled('switchSCV'),true);
+for (const udp of [true,false]) for (const tfo of [false,true]) {
+  choose('switchUDP',udp);
+  choose('switchTFO',tfo);
+  assert.equal(disabled('switchXUDP'),true);
+  run("toggleSwitch('switchXUDP')");
+  assert.equal(checked('switchXUDP'),udp);
+  const params=clashLink();
+  assert.equal(params.get('template'),'acl_Kisoul');
+  assert.equal(params.get('converterOptions'),'kisoul');
+  assert.equal(params.get('udp'),String(udp));
+  assert.equal(params.get('tfo'),String(tfo));
+  assert.equal(params.has('xudp'),false);
+}
+choose('switchUDP',true);
+choose('switchVL',false);
+assert.equal(checked('switchXUDP'),false);
+assert.equal(disabled('switchTFO'),true);
+assert.equal(checked('switchTFO'),false);
+assert.equal(clashLink().has('tfo'),false);
+choose('switchVL',true);
+assert.equal(checked('switchTFO'),true);
+element('clashConfigMode').value='acl_mini';
+assert.equal(clashLink().get('converterOptions'),'basic');
+assert.equal(disabled('switchUDP'),true);
+assert.equal(disabled('switchTFO'),true);
+element('clashConfigMode').value='acl_Kisoul';
+element('clientProfile').value='stash';
+run('selectClientProfile()');
+assert.equal(disabled('switchUDP'),true);
+assert.equal(disabled('switchTFO'),true);
 console.log('PASS: UI ECH/TLS, UDP/XUDP, protocol selection, source/client scope, backend empty-node rejection, XHTTP controls and four modes, INI link, invalid padding, Stash scope');
