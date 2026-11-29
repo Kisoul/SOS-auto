@@ -1930,9 +1930,18 @@ function generateHomePage(scuValue) {
         : activeClient === 'surge' ? 'Surge VLESS 需要 iOS 6.0 或 Mac 6.12 及以上；转换器的 VLESS / XHTTP 输出尚未验证。'
         : activeClient === 'loon' ? 'Loon 支持 VLESS XHTTP；当前转换器输出尚未验证。'
         : xhttpAllowed ? '开启表示已确认客户端内核和服务端均支持 VLESS XHTTP。' : '';
-      if (!echPath) availability('switchECH', activeClientName === 'V2RAYNG'
-        ? '仅在确认 Xray 内核和客户端版本、且只选 VLESS 时开放原始 ECH 链接'
-        : '当前订阅格式的 ECH 导入尚未验证');
+      if (!echPath) {
+        let reason = '当前订阅格式的 ECH 导入尚未验证';
+        if (activeClientName === 'V2RAYNG') {
+          const otherProtocols = [];
+          if (switches.switchTJ) otherProtocols.push('Trojan');
+          if (switches.switchVM) otherProtocols.push('VMess');
+          reason = switches.switchVL && otherProtocols.length
+            ? '重新生成混合订阅时，VLESS 和 ' + otherProtocols.join('、') + ' 节点均不含 ECH。要为 VLESS 保留 ECH，请单独生成仅含 VLESS 的订阅。'
+            : '仅在确认 Xray 内核和客户端版本、且只选 VLESS 时开放原始 ECH 链接';
+        }
+        availability('switchECH', reason);
+      }
       if (switches.switchECH) availability('switchTLS', 'ECH 已开启，必须保留 TLS');
       if (!nodeOptions) {
         ['switchUDP','switchXUDP','switchTFO','switchSCV'].forEach(function (id) {
@@ -2196,7 +2205,8 @@ function generateHomePage(scuValue) {
         if (finalClashConfigUrl && clientName !== 'STASH') {
           const preset = Object.keys(PRESET_CONFIG_MAP).find(function (key) { return PRESET_CONFIG_MAP[key] === finalClashConfigUrl; });
           finalUrl = subscriptionUrl + '&target=' + (switches.switchXHTTP ? 'clash-compat' : switches.switchECH ? 'clash-ech' : 'clash-template')
-            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl);
+            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl)
+            + '&converterOptions=basic';
         }
         urlElement.textContent = finalUrl;
         urlElement.style.display = 'block';
@@ -2595,22 +2605,31 @@ export default {
           const configURL = new URL(config);
           if (!['https:', 'http:'].includes(configURL.protocol)) throw new Error('无效的模板 URL');
           const sourceURL = new URL(url);
-          ['target','template','cv','converterQuery'].forEach(key => sourceURL.searchParams.delete(key));
+          ['target','template','cv','converterQuery','converterOptions'].forEach(key => sourceURL.searchParams.delete(key));
           query.set('target','clash'); query.set('url',sourceURL.toString()); query.set('config',configURL.toString());
           const defaults = {insert:'false',emoji:'true',list:'false',xudp:'true',udp:'true',tfo:'true',expand:'true',scv:'false',fdn:'true',new_name:'true'};
-          const overrides = new URLSearchParams(url.searchParams.get('cv') || '');
-          if (target === 'clash-template') {
-            for (const key of Object.keys(defaults)) {
-              if (!overrides.has(key) && url.searchParams.has(key)) overrides.set(key, url.searchParams.get(key));
-              sourceURL.searchParams.delete(key);
-            }
+          if (url.searchParams.get('converterOptions') === 'basic') {
+            // Newly generated URLs use only the full-profile request and certificate validation.
+            for (const key of Object.keys(defaults)) sourceURL.searchParams.delete(key);
             query.set('url', sourceURL.toString());
+            query.set('insert', 'false');
+            query.set('list', 'false');
+            query.set('scv', 'false');
+          } else {
+            const overrides = new URLSearchParams(url.searchParams.get('cv') || '');
+            if (target === 'clash-template') {
+              for (const key of Object.keys(defaults)) {
+                if (!overrides.has(key) && url.searchParams.has(key)) overrides.set(key, url.searchParams.get(key));
+                sourceURL.searchParams.delete(key);
+              }
+              query.set('url', sourceURL.toString());
+            }
+            for (const [key,value] of overrides) {
+              if (!Object.hasOwn(defaults,key) || !['true','false'].includes(value)) throw new Error('无效的转换选项');
+              defaults[key] = value;
+            }
+            for (const [key,value] of Object.entries(defaults)) query.set(key,value);
           }
-          for (const [key,value] of overrides) {
-            if (!Object.hasOwn(defaults,key) || !['true','false'].includes(value)) throw new Error('无效的转换选项');
-            defaults[key] = value;
-          }
-          for (const [key,value] of Object.entries(defaults)) query.set(key,value);
         }
         const source = new URL(query.get('url'));
         if (query.get('target') !== 'clash' || source.origin !== url.origin || source.pathname !== path
