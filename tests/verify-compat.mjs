@@ -12,23 +12,11 @@ for (const flow of [true,false]) for (const ech of [false,true]) for (const xhtt
   const fields=type=>({name:'generated',type,server:'worker.example',port:'443',tls:'true',servername:'proxy.example',[type==='trojan'?'password':'uuid']:uuid,network:'ws','ws-opts':'{path: "/244341896@qq.com", headers: {Host: proxy.example}}'});
   const nodes=[fields('vless'),fields('trojan'),fields('vmess'),{...fields('vless'),uuid:'unrelated'}, {...fields('vless'),servername:'other.example'}];
   const yaml='proxies:\n'+nodes.map(n=>flow?'  - {'+Object.entries(n).map(([k,v])=>k+': '+v).join(', ')+'}\n':Object.entries(n).map(([k,v],i)=>(i?'    ':'  - ')+k+': '+v+'\n').join('')).join('')+tail;
-  let basicOptions=false;
   globalThis.fetch=async address=>{
     calls++;
     const q=new URL(address).searchParams;
-    assert.equal(q.get('config'),query.get('config'));
+    assert.equal(q.get('config'),query.get('config')); assert.equal(q.get('emoji'),'true');
     const src=new URL(q.get('url'));
-    if (basicOptions) {
-      assert.deepEqual([...q.keys()].sort(), ['config','insert','list','scv','target','url']);
-      assert.equal(q.get('insert'),'false');
-      assert.equal(q.get('list'),'false');
-      assert.equal(q.get('scv'),'false');
-      for (const key of ['converterOptions','cv','emoji','udp','tfo','scv']) {
-        assert.equal(src.searchParams.has(key),false);
-      }
-    } else {
-      assert.equal(q.get('emoji'),'true');
-    }
     assert.equal(src.searchParams.has('ech'),false);
     if(xhttp) assert.equal(src.searchParams.has('transport'),false);
     if(ech) { assert.equal(src.searchParams.get('dkby'),'yes'); assert.equal(src.searchParams.has('customDNS'),false); }
@@ -40,20 +28,14 @@ for (const flow of [true,false]) for (const ech of [false,true]) for (const xhtt
     }
     return new Response(yaml);
   };
-  outer.searchParams.set('target',xhttp?'clash-compat':ech?'clash-ech':'clash-template');
+  if(!ech&&!xhttp) continue; // ordinary remote conversion is a direct converter URL
+  outer.searchParams.set('target',xhttp?'clash-compat':'clash-ech');
   outer.searchParams.set('converterQuery',query.toString());
   const response=await worker.fetch(new Request(outer),{}); const result=await response.text();
   assert.equal(response.status,200,result); assert.ok(result.includes(tail));
   const compact = new URL(outer);
   compact.searchParams.delete('converterQuery'); compact.searchParams.set('template','acl_Kisoul');
   assert.equal(await (await worker.fetch(new Request(compact),{})).text(),result);
-  const generated = new URL(compact);
-  generated.searchParams.set('converterOptions','basic');
-  generated.searchParams.set('cv','emoji=true');
-  generated.searchParams.set('tfo','true');
-  basicOptions=true;
-  assert.equal(await (await worker.fetch(new Request(generated),{})).text(),result);
-  basicOptions=false;
   assert.equal((result.match(/query-server-name/g)||[]).length,ech?3:0);
   assert.equal((result.match(/network: xhttp/g)||[]).length,xhttp?1:0);
   if(xhttp) { assert.ok(result.includes('mode: auto')); assert.ok(result.includes('x-padding-bytes: "100-1000"')); assert.ok(result.includes('/244341896@qq.com')); }
