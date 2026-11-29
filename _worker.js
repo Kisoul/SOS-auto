@@ -1936,9 +1936,13 @@ function generateHomePage(scuValue) {
           const otherProtocols = [];
           if (switches.switchTJ) otherProtocols.push('Trojan');
           if (switches.switchVM) otherProtocols.push('VMess');
-          reason = switches.switchVL && otherProtocols.length
-            ? '重新生成混合订阅时，VLESS 和 ' + otherProtocols.join('、') + ' 节点均不含 ECH。要为 VLESS 保留 ECH，请单独生成仅含 VLESS 的订阅。'
-            : '仅在确认 Xray 内核和客户端版本、且只选 VLESS 时开放原始 ECH 链接';
+          if (switches.switchVL && otherProtocols.length) {
+            reason = '重新生成混合订阅时，VLESS 和 ' + otherProtocols.join('、') + ' 节点均不含 ECH。要为 VLESS 保留 ECH，请单独生成仅含 VLESS 的订阅。';
+          } else if (otherProtocols.length === 2) {
+            reason = '重新生成混合订阅时，Trojan 和 VMess 节点均不含 ECH。';
+          } else {
+            reason = '仅在确认 Xray 内核和客户端版本、且只选 VLESS 时开放原始 ECH 链接';
+          }
         }
         availability('switchECH', reason);
       }
