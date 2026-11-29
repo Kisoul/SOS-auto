@@ -844,7 +844,7 @@ function generateSingBoxConfig(links, params) {
         { type: 'local', tag: 'dns-direct' },
         { type: 'https', tag: 'dns-proxy', server: '1.1.1.1', path: '/dns-query', detour: 'PROXY' }
       ],
-      final: 'dns-proxy', strategy: params.get('ipv6') === 'no' ? 'ipv4_only' : 'prefer_ipv4'
+      final: 'dns-proxy', strategy: (params.get('dnsIPv6') ?? params.get('ipv6')) === 'no' ? 'ipv4_only' : 'prefer_ipv4'
     },
     inbounds: [{ type: 'tun', tag: 'tun-in', address: ['172.19.0.1/30'],
       auto_route: true, strict_route: true, stack: 'mixed' }],
@@ -1673,6 +1673,7 @@ function generateHomePage(scuValue) {
         <div><div class="list-item-label">VLESS XHTTP（实验性）</div><div class="list-item-description">V2RAY / V2RAYNG 需使用支持 XHTTP 的 Xray 内核；Shadowrocket、Mihomo、Stash 需使用支持 XHTTP 的版本。请确认客户端内核及已部署的 XHTTP 服务端均支持。开启即确认两端支持。当前订阅生成器不实现 Workers XHTTP 转发；普通 WS Worker 不能直接使用。Clash 远程模板由 Worker 在转换后补回 XHTTP；Stash 远程模板、其他客户端及未确认路径回退 WS。Trojan / VMess 继续 WS，路径沿用上方自定义路径；Mihomo 输出会移除遗留的 WS ?ed=数字，其他查询参数请改为纯路径；Mihomo 模式 auto，padding 100-1000（订阅参数 xhttpMode / xhttpPaddingBytes 可调整）；其他客户端保持原模式。</div><div class="context-note" id="xhttpCompatibilityNote"></div></div>
         <div class="switch" id="switchXHTTP"></div>
       </div>
+      <label class="checkbox-label" id="xrayCoreConfirmation" hidden><input type="checkbox" id="confirmXrayCore"><span>已确认使用支持所选功能的 Xray 内核和客户端版本</span></label>
       <div class="form-group linked-panel" id="xhttpOptionsPanel" hidden>
         <label for="xhttpMode">Mihomo XHTTP 模式</label>
         <select id="xhttpMode">
@@ -1784,7 +1785,7 @@ function generateHomePage(scuValue) {
       switchEmoji: true,
       switchExpand: true,
       switchNewName: true,
-      switchSCV: true,
+      switchSCV: false,
       switchFDN: true
     };
 
@@ -1845,7 +1846,7 @@ function generateHomePage(scuValue) {
       const sections = [
         ['连接信息','填写代理域名与身份信息，端口和路径可按需调整。',connection],
         ['节点来源','可组合多个来源；原生地址始终保留。',[sources[0],sources[1],dynamic,sources[2],field('githubUrl')]],
-        ['协议与连接','选择至少一种协议，再配置加密与传输选项。',[protocol,row('switchXHTTP'),document.getElementById('xhttpOptionsPanel'),row('switchECH'),ech,row('switchTLS'),row('switchUDP'),row('switchXUDP'),row('switchTFO'),row('switchSCV')]],
+        ['协议与连接','选择至少一种协议，再配置加密与传输选项。',[protocol,row('switchXHTTP'),document.getElementById('xrayCoreConfirmation'),document.getElementById('xhttpOptionsPanel'),row('switchECH'),ech,row('switchTLS'),row('switchUDP'),row('switchXUDP'),row('switchTFO'),row('switchSCV')]],
         ['分组与分流','从远程模板读取策略；默认模式使用基础分组。',[field('clashConfigMode'),field('clashConfigUrl')]],
         ['生成订阅','先选客户端，选项会同步显示对应的支持范围。',[client,converter]]
       ];
@@ -1866,20 +1867,35 @@ function generateHomePage(scuValue) {
       const nativeClashOptions = nativeClash && mihomo;
       const converter = ['surge','loon','quanx'].includes(activeClient)
         || (activeClient === 'clash' && !nativeClash);
+      const singBox = activeClient === 'sing-box';
+      const rawXray = activeClient === 'v2ray' && ['V2RAY','V2RAYNG'].includes(activeClientName);
+      const coreConfirmation = document.getElementById('confirmXrayCore');
+      document.getElementById('xrayCoreConfirmation').hidden = !rawXray;
+      coreConfirmation.disabled = !rawXray;
+      const confirmedXray = rawXray && coreConfirmation.checked;
       // Advanced Mihomo fields are written by its native generator or restored by the Worker.
       const xhttpPath = mihomo || (nativeClash && activeClientName === 'STASH')
-        || (activeClient === 'v2ray' && ['V2RAY','V2RAYNG','Shadowrocket'].includes(activeClientName));
-      const echPath = activeClient === 'sing-box' || mihomo || nativeClash;
+        || confirmedXray || (activeClient === 'v2ray' && activeClientName === 'Shadowrocket');
       Object.assign(switches, preferredSwitches);
       if (nativeClash) {
         switches.switchTJ = false;
         switches.switchVM = false;
       }
+      // v2rayNG imports the VLESS URI's ech field into Xray's echConfigList.
+      const rawEch = confirmedXray && activeClientName === 'V2RAYNG'
+        && switches.switchVL && !switches.switchTJ && !switches.switchVM;
+      const echPath = singBox || mihomo || nativeClash || rawEch;
+      const ports = document.getElementById('customPorts').value.trim();
+      const onlyHTTP = ports && ports.split(',').every(function (port) {
+        return [80,8080,8880,2052,2082,2086,2095].includes(Number(port.trim()));
+      });
       const xhttpAllowed = switches.switchVL && xhttpPath;
       switches.switchXHTTP = xhttpAllowed && switches.switchXHTTP;
       switches.switchECH = echPath && switches.switchECH;
       switches.switchTLS = switches.switchTLS || switches.switchECH;
-      switches.switchXUDP = switches.switchUDP && switches.switchVL
+      const nodeOptions = singBox || nativeClashOptions;
+      switches.switchSCV = nodeOptions && !onlyHTTP && switches.switchSCV;
+      switches.switchXUDP = nodeOptions && switches.switchUDP && switches.switchVL
         && (nativeClashOptions || switches.switchXUDP);
       const mihomoXHTTP = switches.switchXHTTP && mihomo;
       document.getElementById('xhttpOptionsPanel').hidden = !mihomoXHTTP;
@@ -1908,29 +1924,29 @@ function generateHomePage(scuValue) {
         });
       }
       if (!xhttpAllowed) availability('switchXHTTP', !switches.switchVL ? '请先开启 VLESS'
-        : converter ? '当前转换路径尚未验证 XHTTP，使用 WS' : '当前订阅路径使用 WS');
+        : converter ? '当前转换路径尚未验证 XHTTP，使用 WS' : rawXray ? '请先确认 Xray 内核与客户端版本' : '当前订阅路径使用 WS');
       const xhttpNote = document.getElementById('xhttpCompatibilityNote');
       if (xhttpNote) xhttpNote.textContent = activeClient === 'sing-box' ? '官方 sing-box 传输列表未列出 XHTTP。'
-        : activeClient === 'surge' ? '新版 Surge 支持 VLESS 和 XHTTP；当前转换器输出尚未验证。'
+        : activeClient === 'surge' ? 'Surge VLESS 需要 iOS 6.0 或 Mac 6.12 及以上；转换器的 VLESS / XHTTP 输出尚未验证。'
         : activeClient === 'loon' ? 'Loon 支持 VLESS XHTTP；当前转换器输出尚未验证。'
         : xhttpAllowed ? '开启表示已确认客户端内核和服务端均支持 VLESS XHTTP。' : '';
-      if (!echPath) availability('switchECH', '当前订阅格式的 ECH 导入尚未验证');
+      if (!echPath) availability('switchECH', activeClientName === 'V2RAYNG'
+        ? '仅在确认 Xray 内核和客户端版本、且只选 VLESS 时开放原始 ECH 链接'
+        : '当前订阅格式的 ECH 导入尚未验证');
       if (switches.switchECH) availability('switchTLS', 'ECH 已开启，必须保留 TLS');
-      if (!nativeClashOptions && !converter) {
+      if (!nodeOptions) {
         ['switchUDP','switchXUDP','switchTFO','switchSCV'].forEach(function (id) {
-          availability(id, '当前订阅路径不应用此选项');
+          availability(id, converter ? '当前转换器目标的输出尚未验证' : '当前订阅路径不应用此选项');
         });
       } else if (!switches.switchUDP || !switches.switchVL) {
         availability('switchXUDP', '仅在 UDP 和 VLESS 都开启时生效');
       } else if (nativeClashOptions) {
         availability('switchXUDP', 'Mihomo VLESS 默认启用 XUDP；关闭 UDP 后不生效');
       }
-      if (activeClient && !converter) {
-        ['switchEmoji','switchExpand','switchNewName','switchFDN'].forEach(function (id) {
-          availability(id, activeClient === 'sing-box' && id === 'switchExpand'
-            ? 'sing-box 模板规则始终内嵌' : '仅订阅转换器使用此选项');
-        });
-      }
+      ['switchEmoji','switchExpand','switchNewName','switchFDN'].forEach(function (id) {
+        availability(id, converter ? '当前转换器目标的输出尚未验证'
+          : singBox && id === 'switchExpand' ? 'sing-box 模板规则始终内嵌' : '当前订阅路径不应用此选项');
+      });
       ['githubUrl'].forEach(function (id) { document.getElementById(id).disabled = !switches.switchGitHub; });
       const source = document.getElementById('ipSource');
       source.disabled = !switches.switchIP;
@@ -1946,6 +1962,7 @@ function generateHomePage(scuValue) {
       if (dnsNote) dnsNote.textContent = activeClient === 'sing-box' ? '可自定义 HTTPS DoH，留空使用默认值；仅 ECH 域名的 HTTPS 记录查询使用它，其余 DNS 保持原设置。'
         : activeClient === 'clash' && activeClientName === 'CLASH' ? '可自定义 HTTPS DoH，留空使用 https://dns.alidns.com/dns-query；ECH 查询域名留空使用 cloudflare-ech.com。会添加 ECH 域名的 DNS 策略；当前 Mihomo 生成路径也会设置主 DNS。'
         : activeClientName === 'STASH' ? 'Stash 原生配置写入 ECH 查询域名；自定义 DoH 和远程模板 ECH 在此路径尚未验证。'
+        : rawEch ? '写入 VLESS 链接的 ECH 查询域名和 HTTPS DoH。'
         : activeClient === 'v2ray' ? '当前原始订阅的 ECH 导入尚未验证。'
         : '当前转换器的 ECH 输出尚未验证。';
       document.getElementById('clashConfigMode').disabled = activeClient === 'v2ray';
@@ -1956,14 +1973,12 @@ function generateHomePage(scuValue) {
       const fallbackRow = document.getElementById('ipFallback').closest('label'); if (fallbackRow) fallbackRow.hidden = source.value === 'wetest';
       const echBadge = document.getElementById('echStateBadge'); if (echBadge) echBadge.textContent = switches.switchECH ? '已联动 · 仅 TLS 节点' : '';
       const ipBadge = document.getElementById('ipStateBadge'); if (ipBadge) ipBadge.textContent = switches.switchIP ? source.value === 'wetest' ? '来源 · wetest' : '来源 · uouin API' : '';
-      const ports = document.getElementById('customPorts').value.trim();
-      const onlyHTTP = ports && ports.split(',').every(function (port) { return [80,8080,8880,2052,2082,2086,2095].includes(Number(port.trim())); });
-      if (onlyHTTP && !switches.switchTLS && !switches.switchECH) availability('switchSCV', '当前端口仅生成非 TLS 节点，无证书校验');
+      if (nodeOptions && onlyHTTP) availability('switchSCV', '当前端口仅生成非 TLS 节点，无证书校验');
       const converterPanel = document.getElementById('converterOptionsPanel'); if (converterPanel) converterPanel.hidden = !converter;
       document.getElementById('clientScopeNote').textContent = !activeClient ? '点击客户端生成订阅。下方选项会显示该客户端的支持范围。'
         : activeClient === 'sing-box' ? 'sing-box：原生 JSON，支持分组模板和连接选项；转换器专属选项不生效。'
         : activeClient === 'v2ray' ? '原始节点订阅：不应用分组模板及转换器选项。'
-        : converter ? '协议和选项可作为转换请求参数提交；当前转换器输出的兼容性尚未验证。' : nativeClashOptions ? 'Clash/Mihomo 原生配置：UDP、TFO、SCV 已应用到节点；VLESS 的 XUDP 由内核默认启用。转换器专属选项不生效。' : '当前使用原生基础配置；转换器专属选项不生效。';
+        : converter ? '协议选择会作为转换请求提交；转换器选项和输出兼容性尚未验证。' : nativeClashOptions ? 'Clash/Mihomo 原生配置：UDP、TFO、SCV 已应用到节点；VLESS 的 XUDP 由内核默认启用。转换器专属选项不生效。' : '当前使用原生基础配置；转换器专属选项不生效。';
       document.querySelectorAll('.client-btn').forEach(function (button) {
         button.classList.toggle('selected', !!activeClient && button.getAttribute('onclick').includes("'" + activeClient + "'"));
       });
@@ -2067,11 +2082,7 @@ function generateHomePage(scuValue) {
       const xudpEnabled = switches.switchXUDP;
       const udpEnabled = switches.switchUDP;
       const tfoEnabled = switches.switchTFO;
-      const emojiEnabled = switches.switchEmoji;
-      const expandEnabled = switches.switchExpand;
-      const newNameEnabled = switches.switchNewName;
       const scvEnabled = switches.switchSCV;
-      const fdnEnabled = switches.switchFDN;
 
       const currentUrl = new URL(window.location.href);
       const baseUrl = currentUrl.origin;
@@ -2081,18 +2092,20 @@ function generateHomePage(scuValue) {
         + '&epi=' + (switches.switchIP ? 'yes' : 'no')
         + '&egi=' + (switches.switchGitHub ? 'yes' : 'no');
 
-      if (githubUrl) subscriptionUrl += '&piu=' + encodeURIComponent(githubUrl);
+      if (switches.switchGitHub && githubUrl) subscriptionUrl += '&piu=' + encodeURIComponent(githubUrl);
       subscriptionUrl += '&ev=' + (switches.switchVL ? 'yes' : 'no');
       if (switches.switchTJ) subscriptionUrl += '&et=yes';
       if (switches.switchVM) subscriptionUrl += '&mess=yes';
-      if (!ipv4Enabled) subscriptionUrl += '&ipv4=no';
-      if (!ipv6Enabled) subscriptionUrl += '&ipv6=no';
-      if (!ispMobile) subscriptionUrl += '&ispMobile=no';
-      if (!ispUnicom) subscriptionUrl += '&ispUnicom=no';
-      if (!ispTelecom) subscriptionUrl += '&ispTelecom=no';
+      if (switches.switchIP) {
+        if (!ipv4Enabled) subscriptionUrl += '&ipv4=no';
+        if (!ipv6Enabled) subscriptionUrl += '&ipv6=no';
+        if (!ispMobile) subscriptionUrl += '&ispMobile=no';
+        if (!ispUnicom) subscriptionUrl += '&ispUnicom=no';
+        if (!ispTelecom) subscriptionUrl += '&ispTelecom=no';
+      }
       if (switches.switchTLS) subscriptionUrl += '&dkby=yes';
       const ipSource = ((document.getElementById('ipSource') || {}).value || 'uouin');
-      if (ipSource !== 'uouin') subscriptionUrl += '&ipSource=' + encodeURIComponent(ipSource);
+      if (switches.switchIP && ipSource !== 'uouin') subscriptionUrl += '&ipSource=' + encodeURIComponent(ipSource);
       const dynamicIPUrl = (((document.getElementById('dynamicIPUrl') || {}).value || '')).trim();
       if (switches.switchIP && ipSource !== 'wetest' && dynamicIPUrl) subscriptionUrl += '&dynamicIPUrl=' + encodeURIComponent(dynamicIPUrl);
       const ipFallback = document.getElementById('ipFallback');
@@ -2177,29 +2190,13 @@ function generateHomePage(scuValue) {
             + '&url=' + encodedUrl
             + '&config=' + encodeURIComponent(finalClashConfigUrl)
             + '&insert=false'
-            + '&emoji=' + (emojiEnabled ? 'true' : 'false')
-            + '&list=false'
-            + '&xudp=' + (xudpEnabled ? 'true' : 'false')
-            + '&udp=' + (udpEnabled ? 'true' : 'false')
-            + '&tfo=' + (tfoEnabled ? 'true' : 'false')
-            + '&expand=' + (expandEnabled ? 'true' : 'false')
-            + '&scv=' + (scvEnabled ? 'true' : 'false')
-            + '&fdn=' + (fdnEnabled ? 'true' : 'false')
-            + '&new_name=' + (newNameEnabled ? 'true' : 'false');
+          + '&list=false&scv=false';
         }
 
         if (finalClashConfigUrl && clientName !== 'STASH') {
-          const converterLink = new URL(finalUrl);
-          const defaults = {insert:'false',emoji:'true',list:'false',xudp:'true',udp:'true',tfo:'true',expand:'true',scv:'false',fdn:'true',new_name:'true'};
-          const overrides = new URLSearchParams();
-          Object.keys(defaults).forEach(function (key) {
-            const value = converterLink.searchParams.get(key);
-            if (value !== null && value !== defaults[key]) overrides.set(key,value);
-          });
           const preset = Object.keys(PRESET_CONFIG_MAP).find(function (key) { return PRESET_CONFIG_MAP[key] === finalClashConfigUrl; });
           finalUrl = subscriptionUrl + '&target=' + (switches.switchXHTTP ? 'clash-compat' : switches.switchECH ? 'clash-ech' : 'clash-template')
-            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl)
-            + (overrides.size ? '&cv=' + encodeURIComponent(overrides.toString()) : '');
+            + '&template=' + encodeURIComponent(preset || finalClashConfigUrl);
         }
         urlElement.textContent = finalUrl;
         urlElement.style.display = 'block';
@@ -2226,7 +2223,7 @@ function generateHomePage(scuValue) {
           alert('请填写自定义远程配置文件地址');
           return;
         }
-        finalUrl = subscriptionUrl + '&target=sing-box'
+        finalUrl = subscriptionUrl + '&target=sing-box&dnsIPv6=auto'
           + '&xudp=' + xudpEnabled
           + '&udp=' + udpEnabled
           + '&tfo=' + tfoEnabled
@@ -2249,15 +2246,7 @@ function generateHomePage(scuValue) {
         + '?target=' + clientType
         + '&url=' + encodedUrl
         + '&insert=false'
-        + '&emoji=' + (emojiEnabled ? 'true' : 'false')
-        + '&list=false'
-        + '&xudp=' + (xudpEnabled ? 'true' : 'false')
-        + '&udp=' + (udpEnabled ? 'true' : 'false')
-        + '&tfo=' + (tfoEnabled ? 'true' : 'false')
-        + '&expand=' + (expandEnabled ? 'true' : 'false')
-        + '&scv=' + (scvEnabled ? 'true' : 'false')
-        + '&fdn=' + (fdnEnabled ? 'true' : 'false')
-        + '&new_name=' + (newNameEnabled ? 'true' : 'false');
+          + '&list=false&scv=false';
 
       urlElement.textContent = finalUrl;
       urlElement.style.display = 'block';
@@ -2297,6 +2286,7 @@ function generateHomePage(scuValue) {
         toggleClashConfigInput();
       }
       document.getElementById('ipSource').addEventListener('change', syncOptionState);
+      document.getElementById('confirmXrayCore').addEventListener('change', syncOptionState);
       ['clashConfigUrl', 'customPorts'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', syncOptionState);
       });
