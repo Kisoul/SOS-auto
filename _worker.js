@@ -2487,16 +2487,96 @@ function isGeneratedClashProxy(get, options) {
   return credential.toLowerCase() === options.uuid.toLowerCase()
     && get('servername').toLowerCase() === options.host.toLowerCase();
 }
-function restoreRemoteClashXHTTP(text, options) {
-  if (!options.host) throw new Error('缺少 XHTTP Host');
-  return rewriteClashProxyList(text, get => {
-    if (get('type') !== 'vless' || !isGeneratedClashProxy(get, options)) return null;
-    if (get('network') !== 'ws') throw new Error('转换后的生成节点不是 WS，无法安全补回 XHTTP');
-    return { network: 'xhttp', 'ws-opts': null, 'ws-headers': null,
-      'xhttp-opts': '{path: ' + JSON.stringify(normalizeMihomoXHTTPPath(options.path)) + ', host: ' + JSON.stringify(options.host) + ', mode: ' + options.mode + ', x-padding-bytes: ' + JSON.stringify(options.padding) + '}' };
-  });
+// Rename only generated XHTTP node labels and their explicit proxy-group references.
+function renameClashGroupReferences(text, renamed) {
+  if (!renamed.size) return text;
+  const lines = text.split(/\r?\n/);
+  const begin = lines.findIndex(line => /^proxy-groups:\s*(?:#.*)?$/.test(line));
+  if (begin < 0) return text;
+  let end = begin + 1;
+  while (end < lines.length && !/^[^\s#][^:]*:/.test(lines[end])) end++;
+
+  // Inline lists (including flow-style groups): proxies: [nodeA, "nodeB"].
+  for (let i = begin + 1; i < end; i++) {
+    let line = lines[i], searchAt = 0;
+    while (true) {
+      const match = /(?:^|[\s,{])proxies:\s*\[/.exec(line.slice(searchAt));
+      if (!match) break;
+      const opening = searchAt + match.index + match[0].lastIndexOf('[');
+      let closing = -1, quote = '';
+      for (let pos = opening + 1; pos < line.length; pos++) {
+        const c = line[pos];
+        if (quote) {
+          if (quote === '"' && c === '\\') { pos++; continue; }
+          if (c === quote) { if (quote === "'" && line[pos + 1] === "'") pos++; else quote = ''; }
+        } else if (c === '"' || c === "'") quote = c;
+        else if (c === ']') { closing = pos; break; }
+      }
+      if (closing < 0) throw new Error('不支持跨行的 proxy-groups proxies 列表，拒绝更改节点名称');
+      const items = [], raw = line.slice(opening + 1, closing);
+      let partStart = 0, inQuote = '';
+      for (let j = 0; j <= raw.length; j++) {
+        const c = raw[j];
+        if (j === raw.length || (c === ',' && !inQuote)) {
+          const item = raw.slice(partStart, j);
+          const old = clashScalar(item);
+          items.push(renamed.has(old) ? JSON.stringify(renamed.get(old)) : item);
+          partStart = j + 1;
+        } else if (inQuote) {
+          if (inQuote === '"' && c === '\\') j++;
+          else if (c === inQuote) { if (inQuote === "'" && raw[j + 1] === "'") j++; else inQuote = ''; }
+        } else if (c === '"' || c === "'") inQuote = c;
+      }
+      const updated = '[' + items.join(',') + ']';
+      line = line.slice(0, opening) + updated + line.slice(closing + 1);
+      searchAt = opening + updated.length;
+    }
+    lines[i] = line;
+  }
+
+  // Indented lists: proxies:\n  - nodeA\n  - nodeB.
+  for (let i = begin + 1; i < end; i++) {
+    const m = lines[i].match(/^(\s*)proxies:\s*(?:#.*)?$/);
+    if (!m) continue;
+    const indent = m[1].length;
+    for (let j = i + 1; j < end; j++) {
+      if (/^\s*(?:#.*)?$/.test(lines[j])) continue;
+      const n = lines[j].match(/^(\s*)-\s+(.+)$/);
+      if (!n || n[1].length <= indent) break;
+      const old = clashScalar(n[2]);
+      if (renamed.has(old)) lines[j] = n[1] + '- ' + JSON.stringify(renamed.get(old));
+    }
+  }
+  return lines.join('\n');
 }
 
+function restoreRemoteClashXHTTP(text, options) {
+  if (!options.host) throw new Error('缺少 XHTTP Host');
+  const renamed = new Map(), existing = new Set();
+  const result = rewriteClashProxyList(text, get => {
+    const originalName = get('name');
+    if (originalName) existing.add(originalName);
+    if (get('type') !== 'vless' || !isGeneratedClashProxy(get, options)) return null;
+    if (get('network') !== 'ws') throw new Error('转换后的生成节点不是 WS，无法安全补回 XHTTP');
+    const updates = { network: 'xhttp', 'ws-opts': null, 'ws-headers': null,
+      'xhttp-opts': '{path: ' + JSON.stringify(normalizeMihomoXHTTPPath(options.path)) + ', host: ' + JSON.stringify(options.host) + ', mode: ' + options.mode + ', x-padding-bytes: ' + JSON.stringify(options.padding) + '}' };
+    // Preserve suffixes added by converters, for example " 4" or " (2)".
+    const expected = /-\d+-(?:WS|XHTTP)(?:-TLS)?(?=(?:\s+(?:\(\d+\)|\d+))?$)/i;
+    if (originalName && expected.test(originalName)) {
+      const newName = originalName.replace(expected,
+        '-' + get('port') + '-XHTTP' + (get('tls') === 'true' ? '-TLS' : ''));
+      if (newName !== originalName) {
+        renamed.set(originalName, newName);
+        updates.name = JSON.stringify(newName);
+      }
+    }
+    return updates;
+  });
+  for (const [oldName, newName] of renamed) {
+    if (existing.has(newName) && oldName !== newName) throw new Error('XHTTP 更名后与已有节点重名: ' + newName);
+  }
+  return renameClashGroupReferences(result, renamed);
+}
 function restoreRemoteClashECH(text, ech, options) {
   return rewriteClashProxyList(text, (get, fields) => {
     if (!['vless', 'trojan', 'vmess'].includes(get('type')) || get('tls') !== 'true' || !isGeneratedClashProxy(get, options)) return null;
