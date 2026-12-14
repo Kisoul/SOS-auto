@@ -31,22 +31,22 @@ const directDomains = [
   { domain: 'yg7.ygkkk.dpdns.org' },
   { domain: 'ys2046.cv' },
   { domain: 'cloudflare.182682.xyz' },
-  { domain: 'freeyx.cloudflare88.eu.org' },
+  { domain: 'cookiebot.com' },
   { domain: 'bestcf.top' },
   { domain: 'cdn.2020111.xyz' },
   { domain: 'cf.0sm.com' },
   { domain: 'cf.090227.xyz' },
-  { domain: 'cf.zhetengsha.eu.org' },
+  { domain: 'www.decathlon.com' },
   { domain: 'cfip.1323123.xyz' },
   { domain: 'cloudflare-ip.mofashi.ltd' },
   { domain: 'cf.877771.xyz' },
-  { domain: 'xn--b6gac.eu.org' },
+  { domain: 'cloudflare-eth.com' },
   { domain: 'saas.sin.fan' },
   { domain: 'cfyx.aliyun.20237737.xyz' }
 ];
 
 // 默认优选IP来源URL
-const defaultIPURL = 'https://bestcf.pages.dev/domain/mini.txt';
+const defaultIPURL = 'https://raw.githubusercontent.com/qwer-search/bestip/refs/heads/main/kejilandbestip.txt';
 
 // 内置 远程配置文件 配置
 const presetClashConfigMap = {
