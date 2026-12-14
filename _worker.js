@@ -46,7 +46,7 @@ const directDomains = [
 ];
 
 // 默认优选IP来源URL
-const defaultIPURL = 'https://raw.githubusercontent.com/qwer-search/bestip/refs/heads/main/kejilandbestip.txt';
+const defaultIPURL = 'https://bestcf.pages.dev/domain/mini.txt';
 
 // 内置 远程配置文件 配置
 const presetClashConfigMap = {
