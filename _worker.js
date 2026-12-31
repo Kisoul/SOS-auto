@@ -29,7 +29,7 @@ const directDomains = [
   { domain: 'lgm1.kisoul.org' },
   { domain: 'lgm2.kisoul.org' },
   { domain: 'yg7.ygkkk.dpdns.org' },
-  { domain: 'ys2046.cv' },
+  { domain: 'cn2us1.kisoul.org' },
   { domain: 'cloudflare.182682.xyz' },
   { domain: 'cookiebot.com' },
   { domain: 'bestcf.top' },
